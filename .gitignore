@@ -1,0 +1,7 @@
+simv
+simv.daidir/
+csrc/
+ucli.key
+*.vcd
+*.log
+vc_hdrs.h
