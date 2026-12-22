@@ -21,6 +21,10 @@ interface fifo_if (input bit clk);
   modport TEST (clocking cb, output reset);
     modport DUT  (input clk, wr_en, din, rd_en, reset,    // FIFO's inputs (include clk!)
  output full, dout, empty, count );   // FIFO's outputs
+  clocking mon_cb @(posedge clk);
+    input wr_en, din, rd_en, dout, full, empty, count;   // blank 1: direction?
+  endclocking
+  modport MON (clocking mon_cb);
 
 endinterface
     
@@ -77,6 +81,29 @@ endclass
     end
   endfunction
 endclass
+
+class Monitor;
+  virtual fifo_if.MON vif;   // watch only view
+  Scoreboard sb;             // who it reports to
+
+  function new(virtual fifo_if.MON vif, Scoreboard sb);
+    this.vif = vif;
+    this.sb  = sb;
+  endfunction
+
+  task run();
+    bit pending_read = 0;            // "a read was accepted on the last edge"
+    forever begin
+      @(vif.mon_cb);
+      if (pending_read)
+        sb.check(vif.mon_cb.dout);                                   
+      if (vif.mon_cb.wr_en && !vif.mon_cb.full)                                 //write accepted?
+        sb.add(vif.mon_cb.din);
+      pending_read = vif.mon_cb.rd_en && !vif.mon_cb.empty;                      //read accepted?
+    end
+  endtask
+endclass
+
     class Driver;
   virtual fifo_if.TEST vif;
   Scoreboard sb;
@@ -91,21 +118,15 @@ endclass
     vif.cb.wr_en <= 1;
     vif.cb.din   <= t.data;        // where does the data live now?
     @(vif.cb);
-    if (!vif.cb.full)
-    	sb.add(t.data);
     vif.cb.wr_en <= 0;
   endtask
 
   // Read one value back and print it (same timing as Monday's read)
   task read();
-    bit was_empty;
     vif.cb.rd_en <= 1;
-    @(vif.cb);                          // ← the edge where the FIFO decides
-    was_empty = vif.cb.empty;                 // blank 2: save what empty was right now
+    @(vif.cb);                          // the edge where the FIFO decides
     vif.cb.rd_en <= 0;
-    @(vif.cb);                          // ← dout is now valid
-    if (!was_empty)                       // blank 3: only check if the read was real
-      sb.check(vif.cb.dout);
+    @(vif.cb);                          // dout is now valid
   endtask
 endclass
     class Generator;
@@ -133,16 +154,18 @@ endclass
     end                                        // ← closes the for loop
   endtask
 endclass
-    program automatic test(fifo_if.TEST f);
+    program automatic test(fifo_if f);
   initial begin
     Scoreboard sb;              // handle to a Scoreboard
     Driver    drv;              // handle to a Driver (null for now)
     Generator gen;              // handle to a Generator (null for now)
+    Monitor mon;
 
     // 1. Build the testbench objects
     sb = new();
     drv = new(f,sb);             // the driver needs the interface. What's it called in this program?
     gen = new(drv);             // the generator needs the driver
+    mon = new(f, sb);
 
     // 2. Reset (same as Monday)
     f.reset    <= 1;
@@ -151,6 +174,11 @@ endclass
     repeat (2) @(f.cb);
     f.reset <= 0;
     @(f.cb);
+
+    fork
+      mon.run();                                   //start the monitor
+    join_none
+
 
     // 3. Run the test
     	gen.run(300);
