@@ -80,6 +80,21 @@ endclass
       $display("ERROR: expected %h, got %h", exp, actual);   // blank 4: same two, in order
     end
   endfunction
+    // Called every edge: does the DUT's full/empty match the model?
+  function void check_flags(bit dut_full, bit dut_empty);
+    bit exp_full, exp_empty;
+    exp_full  = (expected.size() == 16);
+    exp_empty = (expected.size() == 0);
+
+    if (dut_full != exp_full) begin          // "doesn't match"
+      errors++;
+      $display("FLAG ERROR: full=%0b, model has %0d entries", dut_full, expected.size());
+    end
+    if (dut_empty != exp_empty) begin        // blank 2: same operator
+      errors++;
+      $display("FLAG ERROR: empty=%0b, model has %0d entries", dut_empty, expected.size());
+    end
+  endfunction
 endclass
 
 class Monitor;
@@ -96,7 +111,8 @@ class Monitor;
     forever begin
       @(vif.mon_cb);
       if (pending_read)
-        sb.check(vif.mon_cb.dout);                                   
+        sb.check(vif.mon_cb.dout);
+      sb.check_flags(vif.mon_cb.full, vif.mon_cb.empty);                                   
       if (vif.mon_cb.wr_en && !vif.mon_cb.full)                                 //write accepted?
         sb.add(vif.mon_cb.din);
       pending_read = vif.mon_cb.rd_en && !vif.mon_cb.empty;                      //read accepted?
