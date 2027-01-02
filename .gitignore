@@ -5,3 +5,4 @@ ucli.key
 *.vcd
 *.log
 vc_hdrs.h
+simv_async*
